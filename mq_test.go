@@ -113,6 +113,20 @@ func TestValidateFieldAndUpdateField(t *testing.T) {
 	require.NoError(t, ValidateMapKey("cpu_model"))
 	require.ErrorIs(t, ValidateMapKey("cpu.model"), ErrInvalidFieldName)
 	require.ErrorIs(t, ValidateMapKey("$gt"), ErrInvalidFieldName)
+
+	// ValidateStringMap validates keys and UTF-8
+	require.NoError(t, ValidateStringMap(nil))
+	require.NoError(t, ValidateStringMap(map[string]string{}))
+	require.NoError(t, ValidateStringMap(map[string]string{"cpu_model": "M3", "tier": "pro"}))
+	require.ErrorIs(t, ValidateStringMap(map[string]string{"": "x"}), ErrInvalidFieldName)
+	require.ErrorIs(t, ValidateStringMap(map[string]string{"a.b": "x"}), ErrInvalidFieldName)
+	require.ErrorIs(t, ValidateStringMap(map[string]string{"$gt": "x"}), ErrInvalidFieldName)
+	require.ErrorIs(t, ValidateStringMap(map[string]string{"\xff": "x"}), ErrInvalidFieldName)
+	require.ErrorIs(t, ValidateStringMap(map[string]string{"ok": "\xff"}), ErrInvalidScalarValue)
+	require.ErrorIs(t, ValidateStringMap(map[string]string{"\x00": "x"}), ErrInvalidFieldName)
+	require.ErrorIs(t, ValidateStringMap(map[string]string{"a\nb": "x"}), ErrInvalidFieldName)
+	require.ErrorIs(t, ValidateStringMap(map[string]string{"a\x7fb": "x"}), ErrInvalidFieldName)
+	require.ErrorIs(t, ValidateStringMap(map[string]string{strings.Repeat("a", MaxFieldNameLength+1): "x"}), ErrInvalidFieldName)
 }
 
 func TestEmptyAndMatchAllFilter(t *testing.T) {
@@ -973,6 +987,50 @@ func TestUpdateBuilder(t *testing.T) {
 
 		_, err = NewUpdate().SetStringMap("components", map[string]string{"a.b": "x"}).Build()
 		require.ErrorIs(t, err, ErrInvalidFieldName)
+
+		_, err = NewUpdate().SetStringMap("components", map[string]string{"\xff": "x"}).Build()
+		require.ErrorIs(t, err, ErrInvalidFieldName)
+
+		_, err = NewUpdate().SetStringMap("components", map[string]string{"ok": "\xff"}).Build()
+		require.ErrorIs(t, err, ErrInvalidScalarValue)
+
+		// SetOrUnsetStringMap sets when non-nil (including empty map) and unsets when nil
+		setDoc, err := NewUpdate().SetOrUnsetStringMap("data", map[string]string{"b": "2", "a": "1"}).Build()
+		require.NoError(t, err)
+		assert.Equal(t, bson.D{{Key: "$set", Value: bson.D{{Key: "data", Value: bson.D{{Key: "a", Value: "1"}, {Key: "b", Value: "2"}}}}}}, setDoc)
+
+		emptyMapDoc, err := NewUpdate().SetOrUnsetStringMap("data", map[string]string{}).Build()
+		require.NoError(t, err)
+		assert.Equal(t, bson.D{{Key: "$set", Value: bson.D{{Key: "data", Value: bson.D{}}}}}, emptyMapDoc)
+
+		unsetDoc, err := NewUpdate().SetOrUnsetStringMap("data", nil).Build()
+		require.NoError(t, err)
+		assert.Equal(t, bson.D{{Key: "$unset", Value: bson.D{{Key: "data", Value: ""}}}}, unsetDoc)
+
+		_, err = NewUpdate().SetOrUnsetStringMap("data", map[string]string{"$gt": "x"}).Build()
+		require.ErrorIs(t, err, ErrInvalidFieldName)
+
+		_, err = NewUpdate().SetOrUnsetStringMap("data", map[string]string{"ok": "\xff"}).Build()
+		require.ErrorIs(t, err, ErrInvalidScalarValue)
+
+		for _, badField := range []string{"", "$set", "a.$gt", "a\x00b"} {
+			_, err = NewUpdate().SetOrUnsetStringMap(badField, map[string]string{"a": "1"}).Build()
+			require.ErrorIs(t, err, ErrInvalidFieldName)
+
+			_, err = NewUpdate().SetOrUnsetStringMap(badField, nil).Build()
+			require.ErrorIs(t, err, ErrInvalidFieldName)
+		}
+
+		// Sticky error propagation on both non-nil and nil paths
+		_, err = NewUpdate().Set("$bad", "1").SetOrUnsetStringMap("data", map[string]string{"a": "1"}).Build()
+		require.ErrorIs(t, err, ErrInvalidFieldName)
+
+		_, err = NewUpdate().Set("$bad", "1").SetOrUnsetStringMap("data", nil).Build()
+		require.ErrorIs(t, err, ErrInvalidFieldName)
+
+		// Conflicting paths after SetOrUnsetStringMap
+		_, err = NewUpdate().SetOrUnsetStringMap("data", nil).Set("data.a", "1").Build()
+		require.ErrorIs(t, err, ErrDuplicateUpdateField)
 
 		// Pointer to non-scalar in Set rejected
 		_, err = NewUpdate().Set("a", &testIDOnly{ID: "1"}).Build()

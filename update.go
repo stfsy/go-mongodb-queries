@@ -198,19 +198,18 @@ func (u *Update) SetSlice(field string, slice any) *Update {
 	return u.appendOp("$set", field, arr)
 }
 
-// SetStringMap validates all keys in m via ValidateMapKey (rejecting empty keys, dots, leading '$', or control chars)
-// and assigns the map to field under $set: {$set: {field: m}}.
+// SetStringMap validates all keys and UTF-8 strings in m via ValidateStringMap (rejecting empty keys,
+// dots, leading '$', control chars, or invalid UTF-8) and assigns the map to field under $set: {$set: {field: m}}.
 func (u *Update) SetStringMap(field string, m map[string]string) *Update {
 	if u.err != nil {
 		return u
 	}
+	if err := ValidateStringMap(m); err != nil {
+		u.err = fmt.Errorf("field %q: %w", field, err)
+		return u
+	}
 	keys := make([]string, 0, len(m))
 	for k := range m {
-		err := ValidateMapKey(k)
-		if err != nil {
-			u.err = fmt.Errorf("field %q map key %q: %w", field, k, err)
-			return u
-		}
 		keys = append(keys, k)
 	}
 	slices.Sort(keys)
@@ -219,6 +218,15 @@ func (u *Update) SetStringMap(field string, m map[string]string) *Update {
 		doc = append(doc, bson.E{Key: k, Value: m[k]})
 	}
 	return u.appendOp("$set", field, doc)
+}
+
+// SetOrUnsetStringMap sets field to m via SetStringMap when m is non-nil,
+// or removes field via Unset when m is nil.
+func (u *Update) SetOrUnsetStringMap(field string, m map[string]string) *Update {
+	if m != nil {
+		return u.SetStringMap(field, m)
+	}
+	return u.Unset(field)
 }
 
 // Unset removes a field from the document: {$unset: {field: ""}}.

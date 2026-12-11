@@ -221,6 +221,15 @@ func (u *Update) SetStringMap(field string, m map[string]string) *Update {
 	return u.appendOp("$set", field, doc)
 }
 
+// SetOrUnsetStringMap sets field to m via SetStringMap when m is non-nil,
+// or removes field via Unset when m is nil.
+func (u *Update) SetOrUnsetStringMap(field string, m map[string]string) *Update {
+	if m != nil {
+		return u.SetStringMap(field, m)
+	}
+	return u.Unset(field)
+}
+
 // Unset removes a field from the document: {$unset: {field: ""}}.
 func (u *Update) Unset(field string) *Update {
 	return u.appendOp("$unset", field, "")

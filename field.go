@@ -5,6 +5,7 @@ import (
 	"reflect"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"go.mongodb.org/mongo-driver/v2/bson"
 )
@@ -110,13 +111,30 @@ func ValidateMapKey(key string) error {
 	return ValidateField(key)
 }
 
+// ValidateStringMap verifies that every key in m satisfies ValidateMapKey and that
+// both keys and values are valid UTF-8 strings. A nil or empty map is valid.
+func ValidateStringMap(m map[string]string) error {
+	for k, v := range m {
+		if err := ValidateMapKey(k); err != nil {
+			return fmt.Errorf("map key %q: %w", k, err)
+		}
+		if !utf8.ValidString(k) {
+			return fmt.Errorf("%w: map key %q is not valid UTF-8", ErrInvalidFieldName, k)
+		}
+		if !utf8.ValidString(v) {
+			return fmt.Errorf("%w: map value for key %q is not valid UTF-8", ErrInvalidScalarValue, k)
+		}
+	}
+	return nil
+}
+
 var (
-	timeType       = reflect.TypeFor[time.Time]()
-	objectIDType   = reflect.TypeFor[bson.ObjectID]()
-	decimal128Type = reflect.TypeFor[bson.Decimal128]()
-	timestampType  = reflect.TypeFor[bson.Timestamp]()
-	bsonEType      = reflect.TypeFor[bson.E]()
-	bsonRawValType = reflect.TypeFor[bson.RawValue]()
+	timeType           = reflect.TypeFor[time.Time]()
+	objectIDType       = reflect.TypeFor[bson.ObjectID]()
+	decimal128Type     = reflect.TypeFor[bson.Decimal128]()
+	timestampType      = reflect.TypeFor[bson.Timestamp]()
+	bsonEType          = reflect.TypeFor[bson.E]()
+	bsonRawValType     = reflect.TypeFor[bson.RawValue]()
 	bsonDType          = reflect.TypeFor[bson.D]()
 	bsonAType          = reflect.TypeFor[bson.A]()
 	bsonRawType        = reflect.TypeFor[bson.Raw]()

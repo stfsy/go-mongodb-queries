@@ -198,19 +198,18 @@ func (u *Update) SetSlice(field string, slice any) *Update {
 	return u.appendOp("$set", field, arr)
 }
 
-// SetStringMap validates all keys in m via ValidateMapKey (rejecting empty keys, dots, leading '$', or control chars)
-// and assigns the map to field under $set: {$set: {field: m}}.
+// SetStringMap validates all keys and UTF-8 strings in m via ValidateStringMap (rejecting empty keys,
+// dots, leading '$', control chars, or invalid UTF-8) and assigns the map to field under $set: {$set: {field: m}}.
 func (u *Update) SetStringMap(field string, m map[string]string) *Update {
 	if u.err != nil {
 		return u
 	}
+	if err := ValidateStringMap(m); err != nil {
+		u.err = fmt.Errorf("field %q: %w", field, err)
+		return u
+	}
 	keys := make([]string, 0, len(m))
 	for k := range m {
-		err := ValidateMapKey(k)
-		if err != nil {
-			u.err = fmt.Errorf("field %q map key %q: %w", field, k, err)
-			return u
-		}
 		keys = append(keys, k)
 	}
 	slices.Sort(keys)

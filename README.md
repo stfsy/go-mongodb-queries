@@ -281,7 +281,7 @@ update, err := mq.NewUpdate().
 | Numbers | `Inc`, `Min`, `Max` |
 | Dates | `CurrentDate` |
 | Arrays | `Push`, `PushStruct`, `AddToSet`, `Pull`, `PullFilter`, `SetSlice`, `SetEmptySlice` |
-| Maps and structs | `SetStringMap`, `SetStruct`, `SetDocumentStruct`, `SetOnInsertDocumentStruct` |
+| Maps and structs | `SetStringMap`, `SetOrUnsetStringMap`, `SetStruct`, `SetDocumentStruct`, `SetOnInsertDocumentStruct` |
 
 Good to know:
 
@@ -363,7 +363,7 @@ match, err := mq.MatchStageWithOptions(mq.Eq("a", 1), opts)
 update, err := mq.NewUpdate().Set("a", 1).BuildWithOptions(opts)
 ```
 
-Need to validate a field name yourself (for example, one chosen by an API client)? Use `mq.ValidateField(name)` for filters/sorts and `mq.ValidateUpdateField(name)` for updates.
+Need to validate a field name or string map yourself (for example, one chosen by an API client)? Use `mq.ValidateField(name)` for filters/sorts, `mq.ValidateUpdateField(name)` for updates, `mq.ValidateMapKey(key)` for single map keys, and `mq.ValidateStringMap(m)` for `map[string]string` payloads.
 
 ---
 

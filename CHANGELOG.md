@@ -1,5 +1,25 @@
 # Changelog
 
+## [1.1.0](https://github.com/stfsy/go-mongodb-queries/compare/v1.0.0...v1.1.0) (2026-12-11)
+
+
+### Features
+
+* add ValidateStringMap and SetOrUnsetStringMap helpers ([f70bb0a](https://github.com/stfsy/go-mongodb-queries/commit/f70bb0ae24a02906c91341a54f7a5fa250df202f))
+* add ValidateStringMap and SetOrUnsetStringMap helpers ([a42d4ff](https://github.com/stfsy/go-mongodb-queries/commit/a42d4ff77b8615f2d9dac31d1ea2ccb3d11488ea))
+
+
+### Bug Fixes
+
+* enforce UTF-8 in SetStringMap, expand tests, and update README ([a20f0ff](https://github.com/stfsy/go-mongodb-queries/commit/a20f0ff37d61cda7b54af7459c5c499b1afa7388))
+
+
+### Miscellaneous Chores
+
+* **deps:** Bump go.mongodb.org/mongo-driver/v2 ([29ed1c4](https://github.com/stfsy/go-mongodb-queries/commit/29ed1c4edf6aee89ed01431d5755b3684bd5999f))
+* **deps:** Bump go.mongodb.org/mongo-driver/v2 from 2.10.0 to 2.10.1 in the gomod group ([1b6ea3b](https://github.com/stfsy/go-mongodb-queries/commit/1b6ea3b2efe602fe23705dd0c160e807b875fa03))
+* update release please config ([e27d157](https://github.com/stfsy/go-mongodb-queries/commit/e27d1579c9fcebfc05984766950083cd614c97bd))
+
 ## [1.0.0](https://github.com/stfsy/go-mongodb-queries/compare/v0.1.0...v1.0.0) (2026-11-16)
 
 

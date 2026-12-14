@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.1.1](https://github.com/stfsy/go-mongodb-queries/compare/v1.1.0...v1.1.1) (2026-12-14)
+
+
+### Miscellaneous Chores
+
+* **deps:** Bump go.mongodb.org/mongo-driver/v2 ([3f38304](https://github.com/stfsy/go-mongodb-queries/commit/3f383044577969f017be80c4f68639169100993f))
+* **deps:** Bump go.mongodb.org/mongo-driver/v2 from 2.10.1 to 2.11.0 in the gomod group ([78b8612](https://github.com/stfsy/go-mongodb-queries/commit/78b86122ef39b7fb4098172b07bfbba275e8c4b0))
+
 ## [1.1.0](https://github.com/stfsy/go-mongodb-queries/compare/v1.0.0...v1.1.0) (2026-12-11)
 
 

@@ -49,6 +49,60 @@ func ValidateUpdateField(field string) error {
 	return validateFieldPath(field, true)
 }
 
+const smallConflictThreshold = 8
+
+type fieldConflictTracker struct {
+	small     [smallConflictThreshold]string
+	seen      map[string]struct{}
+	ancestors map[string]string
+	count     int
+	useMap    bool
+}
+
+func newFieldConflictTracker(expected int) fieldConflictTracker {
+	if expected <= smallConflictThreshold {
+		return fieldConflictTracker{}
+	}
+	return fieldConflictTracker{
+		seen:      make(map[string]struct{}, expected),
+		ancestors: make(map[string]string, expected),
+		useMap:    true,
+	}
+}
+
+func (t *fieldConflictTracker) add(field string) (string, bool) {
+	if !t.useMap {
+		for i := 0; i < t.count; i++ {
+			if fieldsConflict(t.small[i], field) {
+				return t.small[i], true
+			}
+		}
+		t.small[t.count] = field
+		t.count++
+		return "", false
+	}
+
+	if _, dup := t.seen[field]; dup {
+		return field, true
+	}
+	if desc, isParent := t.ancestors[field]; isParent {
+		return desc, true
+	}
+	for i := 0; i < len(field); i++ {
+		if field[i] == '.' {
+			prefix := field[:i]
+			if _, isParent := t.seen[prefix]; isParent {
+				return prefix, true
+			}
+			if _, exists := t.ancestors[prefix]; !exists {
+				t.ancestors[prefix] = field
+			}
+		}
+	}
+	t.seen[field] = struct{}{}
+	return "", false
+}
+
 func validateFieldPath(field string, allowPositional bool) error {
 	n := len(field)
 	if n == 0 {
@@ -59,6 +113,9 @@ func validateFieldPath(field string, allowPositional bool) error {
 	}
 	if field[n-1] == '.' {
 		return fmt.Errorf("%w: trailing dot in field %q", ErrInvalidFieldName, field)
+	}
+	if !utf8.ValidString(field) {
+		return fmt.Errorf("%w: field name is not valid UTF-8", ErrInvalidFieldName)
 	}
 
 	segStart := 0
@@ -117,9 +174,6 @@ func ValidateStringMap(m map[string]string) error {
 	for k, v := range m {
 		if err := ValidateMapKey(k); err != nil {
 			return fmt.Errorf("map key %q: %w", k, err)
-		}
-		if !utf8.ValidString(k) {
-			return fmt.Errorf("%w: map key %q is not valid UTF-8", ErrInvalidFieldName, k)
 		}
 		if !utf8.ValidString(v) {
 			return fmt.Errorf("%w: map value for key %q is not valid UTF-8", ErrInvalidScalarValue, k)

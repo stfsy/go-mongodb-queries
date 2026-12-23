@@ -1,6 +1,6 @@
 # Go MongoDB Queries (`mq`)
 
-**Build MongoDB filters, updates, and sorts in Go without worrying about NoSQL injection.**
+**Build MongoDB filters, updates, sorts, and projections in Go without worrying about NoSQL injection.**
 
 `mq` is a small, type-safe query builder for the official [MongoDB Go Driver v2](https://pkg.go.dev/go.mongodb.org/mongo-driver/v2). It turns readable Go code into valid BSON and refuses anything that looks unsafe: bad field names, raw operators, empty filters, runaway regexes, and more.
 
@@ -22,7 +22,8 @@ filter, err := mq.And(
   - [Filters](#filters)
   - [Updates](#updates)
   - [Sorting](#sorting)
-  - [Aggregation `$match` stage](#aggregation-match-stage)
+  - [Projections](#projections)
+  - [Aggregation stages (`$match`, `$sort`, `$project`)](#aggregation-stages)
 - [Handling errors](#handling-errors)
 - [Configuring limits](#configuring-limits)
 - [FAQ](#faq)
@@ -299,23 +300,37 @@ sort, err := mq.SortDesc("created_at").Asc("_id").Build()
 
 You can also start with `mq.SortAsc(...)` or `mq.NewSort()`. Field order matters: the first field is the primary sort key.
 
-### Aggregation `$match` stage
+### Projections
 
-`MatchStage` wraps a filter in `{"$match": ...}` so you can drop it into a pipeline.
+```go
+proj, err := mq.NewProjection().
+	Include("id", "tenant_id", "name", "status").
+	Exclude("_id").
+	Build()
+// → {id: 1, tenant_id: 1, name: 1, status: 1, _id: 0}
+```
+
+You can also start with the `mq.Include(...)` or `mq.Exclude(...)` shorthands. MongoDB rules are enforced at `Build()` time: duplicate or conflicting parent/child paths return `ErrDuplicateProjectionField`, and mixing inclusion with exclusion fails with `ErrMixedProjection` (excluding `"_id"` in an inclusion projection is allowed).
+
+### Aggregation stages
+
+`MatchStage`, `SortStage`, and `ProjectStage` wrap builders in `{"$match": ...}`, `{"$sort": ...}`, and `{"$project": ...}` so you can drop them directly into a pipeline (with matching `...WithOptions` variants).
 
 ```go
 match, err := mq.MatchStage(mq.Eq("workspace_id", "ws_123"))
 if err != nil {
 	log.Fatal(err)
 }
-
-pipeline := mongo.Pipeline{
-	match,
-	bson.D{{Key: "$group", Value: bson.D{
-		{Key: "_id", Value: "$status"},
-		{Key: "count", Value: bson.D{{Key: "$sum", Value: 1}}},
-	}}},
+sort, err := mq.SortStage(mq.SortDesc("created_at").Asc("_id"))
+if err != nil {
+	log.Fatal(err)
 }
+project, err := mq.ProjectStage(mq.Include("id", "status").Exclude("_id"))
+if err != nil {
+	log.Fatal(err)
+}
+
+pipeline := mongo.Pipeline{match, sort, project}
 cursor, err := coll.Aggregate(ctx, pipeline)
 ```
 
@@ -343,7 +358,9 @@ if errors.Is(err, mq.ErrEmptySlice) {
 | `ErrNegativeArraySize` | `Size` was given a negative number. |
 | `ErrInvalidPattern` / `ErrPatternTooLong` | Text search pattern is empty, contains null bytes, or is too long. |
 | `ErrEmptyUpdate` / `ErrDuplicateUpdateField` | Update has no operations, or changes the same field twice. |
-| `ErrEmptySort` / `ErrDuplicateSortField` | Sort has no fields, or repeats a field. |
+| `ErrEmptySort` / `ErrDuplicateSortField` | Sort has no fields, or repeats/conflicts on a path. |
+| `ErrEmptyProjection` / `ErrDuplicateProjectionField` / `ErrMixedProjection` | Projection has no fields, repeats/conflicts on a path, or mixes inclusion and exclusion (except excluding `"_id"`). |
+| `ErrMaxFieldsExceeded` | Update, Sort, or Projection exceeds `Options.MaxFields` (default 100). |
 
 ---
 
@@ -356,11 +373,14 @@ opts := mq.Options{
 	MaxDepth:         5,   // default 10
 	MaxInElements:    200, // default 1000
 	MaxPatternLength: 64,  // default 256
+	MaxFields:        50,  // default 100 (for Update, Sort, and Projection)
 }
 
 filter, err := mq.Eq("a", 1).BuildWithOptions(opts)
 match, err := mq.MatchStageWithOptions(mq.Eq("a", 1), opts)
 update, err := mq.NewUpdate().Set("a", 1).BuildWithOptions(opts)
+sort, err := mq.SortAsc("a").BuildWithOptions(opts)
+proj, err := mq.Include("a").BuildWithOptions(opts)
 ```
 
 Need to validate a field name or string map yourself (for example, one chosen by an API client)? Use `mq.ValidateField(name)` for filters/sorts, `mq.ValidateUpdateField(name)` for updates, `mq.ValidateMapKey(key)` for single map keys, and `mq.ValidateStringMap(m)` for `map[string]string` payloads.
@@ -384,6 +404,9 @@ Yes. Field names are validated on `Build()`. Still, allow-list the fields your A
 **Do I need to check errors after every call?**
 No. Chain everything and check the error once at `Build()`.
 
+**Are builders safe to copy or share across goroutines?**
+`Update`, `Sort`, and `Projection` mutate in place and hold an inline `bootstrap` array. Do not copy a builder by value after first use, and do not mutate a shared builder concurrently. Once construction is finished, calling `Build()` / `BuildWithOptions()` concurrently is safe. Calling builder methods on a `nil` receiver returns `nil` and fails closed at `Build()`.
+
 ---
 
 ## Safety rules in detail
@@ -402,7 +425,7 @@ No. Chain everything and check the error once at `Build()`.
 9. **Strict boolean `$exists` and null-safe helpers.** `Exists`, `NotExists`, and `ExistsNotNull` emit strict boolean operands and explicit null exclusion.
 10. **Validated `$elemMatch` and `$expr`.** `ElemMatch` and `ScalarElemMatch` require a non-empty validated sub-filter (rejecting `MatchAll()`). `ArraySizeLtField`, `ArraySizeLt/Lte/Gt/Gte`, and `ExprEqFields/NeFields/LtFields/LteFields/GtFields/GteFields` validate every field name they use.
 11. **Validated array `$size`.** Negative lengths return `ErrNegativeArraySize`.
-12. **Operator-scoped updates, validated struct marshaling, and validated sorts.** Update builders only emit `$`-scoped update operators, recursively validate marshaled struct keys against `$` injection, detect duplicate or parent/child conflicting field changes (`ErrDuplicateUpdateField`), and reject empty updates (`ErrEmptyUpdate`). Sort builders only emit `int32(1)` or `int32(-1)` on validated field paths.
+12. **Operator-scoped updates, validated struct marshaling, validated sorts, and validated projections.** Update builders only emit `$`-scoped update operators, recursively validate marshaled struct keys against `$` injection, and reject empty updates (`ErrEmptyUpdate`). Sort builders only emit `int32(1)` or `int32(-1)` on validated field paths. Projection builders only emit `int32(1)` or `int32(0)` on validated field paths and reject mixed inclusion/exclusion projections (except excluding `"_id"`). All three enforce `Options.MaxFields` (`ErrMaxFieldsExceeded`), validate field paths (including UTF-8), detect duplicate or parent/child path conflicts via a shared conflict checker (`O(n²)` zero-alloc fast path for `n <= 8`, `O(total bytes)` hash map above that), and fail closed on `nil` receiver chains.
 
 </details>
 

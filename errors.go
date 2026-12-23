@@ -1,4 +1,4 @@
-// Package mq provides a security-hardened, generic MongoDB query, update, and sort builder.
+// Package mq provides a security-hardened, generic MongoDB query, update, sort, and projection builder.
 package mq
 
 import "errors"
@@ -12,6 +12,9 @@ const (
 
 	// DefaultMaxPatternLength is the default maximum length in bytes for unescaped string match patterns.
 	DefaultMaxPatternLength = 256
+
+	// DefaultMaxFields is the default maximum number of field paths permitted in an Update, Sort, or Projection builder.
+	DefaultMaxFields = 100
 
 	// MaxFieldNameLength is the maximum permitted length in bytes for a MongoDB field path.
 	MaxFieldNameLength = 255
@@ -63,11 +66,24 @@ var (
 	// ErrEmptySort is returned when Build is called on a Sort builder with no sort fields.
 	ErrEmptySort = errors.New("mq: sort document must contain at least one field")
 
-	// ErrDuplicateSortField is returned when the same field path is added more than once to a Sort builder.
-	ErrDuplicateSortField = errors.New("mq: duplicate field path in sort document")
+	// ErrDuplicateSortField is returned when the same or conflicting field path is added more than once to a Sort builder.
+	ErrDuplicateSortField = errors.New("mq: duplicate or conflicting field path in sort document")
+
+	// ErrMaxFieldsExceeded is returned when an Update, Sort, or Projection builder exceeds Options.MaxFields.
+	ErrMaxFieldsExceeded = errors.New("mq: field count exceeds maximum allowed limit")
+
+	// ErrEmptyProjection is returned when Build is called on a Projection builder with no fields.
+	ErrEmptyProjection = errors.New("mq: projection document must contain at least one field")
+
+	// ErrDuplicateProjectionField is returned when the same or conflicting field path is added more than once to a Projection builder.
+	ErrDuplicateProjectionField = errors.New("mq: duplicate or conflicting field path in projection document")
+
+	// ErrMixedProjection is returned when a Projection builder mixes inclusion and exclusion on non-_id fields,
+	// or includes _id in an exclusion projection.
+	ErrMixedProjection = errors.New("mq: projection cannot mix inclusion and exclusion (except excluding \"_id\")")
 )
 
-// Options configures structural and resource bounds when compiling a Filter.
+// Options configures structural and resource bounds when compiling a Filter, Update, Sort, or Projection.
 type Options struct {
 	// MaxDepth is the maximum allowed nesting depth of logical combinators ($and, $or, $nor) and $elemMatch.
 	// If <= 0, DefaultMaxDepth (10) is used.
@@ -80,14 +96,19 @@ type Options struct {
 	// MaxPatternLength is the maximum allowed byte length for Prefix, Suffix, Contains, and ExactCaseInsensitive patterns.
 	// If <= 0, DefaultMaxPatternLength (256) is used.
 	MaxPatternLength int
+
+	// MaxFields is the maximum allowed number of field entries in an Update, Sort, or Projection builder.
+	// If <= 0, DefaultMaxFields (100) is used.
+	MaxFields int
 }
 
-// DefaultOptions returns the default security limits for filter compilation.
+// DefaultOptions returns the default security limits for query compilation.
 func DefaultOptions() Options {
 	return Options{
 		MaxDepth:         DefaultMaxDepth,
 		MaxInElements:    DefaultMaxInElements,
 		MaxPatternLength: DefaultMaxPatternLength,
+		MaxFields:        DefaultMaxFields,
 	}
 }
 
@@ -101,6 +122,9 @@ func (o Options) normalized() Options {
 	}
 	if res.MaxPatternLength <= 0 {
 		res.MaxPatternLength = DefaultMaxPatternLength
+	}
+	if res.MaxFields <= 0 {
+		res.MaxFields = DefaultMaxFields
 	}
 	return res
 }

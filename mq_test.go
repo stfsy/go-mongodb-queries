@@ -1,6 +1,7 @@
 package mq
 
 import (
+	"fmt"
 	"strings"
 	"sync"
 	"testing"
@@ -100,6 +101,8 @@ func TestValidateFieldAndUpdateField(t *testing.T) {
 		{name: "newline control char", field: "user\nname"},
 		{name: "tab control char", field: "user\tname"},
 		{name: "del control char", field: "user\x7fname"},
+		{name: "invalid utf8", field: "user\xffname"},
+		{name: "invalid utf8 after dot", field: "a.\xc0\xae"},
 	}
 
 	for _, tc := range invalidFields {
@@ -155,6 +158,7 @@ func TestOptionsNormalization(t *testing.T) {
 	assert.Equal(t, DefaultMaxDepth, def.MaxDepth)
 	assert.Equal(t, DefaultMaxInElements, def.MaxInElements)
 	assert.Equal(t, DefaultMaxPatternLength, def.MaxPatternLength)
+	assert.Equal(t, DefaultMaxFields, def.MaxFields)
 
 	zeroNorm := (Options{}).normalized()
 	assert.Equal(t, def, zeroNorm)
@@ -163,6 +167,7 @@ func TestOptionsNormalization(t *testing.T) {
 		MaxDepth:         -5,
 		MaxInElements:    -100,
 		MaxPatternLength: -1,
+		MaxFields:        -3,
 	}).normalized()
 	assert.Equal(t, def, negNorm)
 }
@@ -182,6 +187,45 @@ func TestMatchStage(t *testing.T) {
 
 	_, err = MatchStageWithOptions(In("status", []string{"a", "b", "c"}), Options{MaxInElements: 2})
 	require.ErrorIs(t, err, ErrMaxElementsExceeded)
+}
+
+func TestSortAndProjectStages(t *testing.T) {
+	t.Parallel()
+
+	sortStage, err := SortStage(SortDesc("created_at").Asc("_id"))
+	require.NoError(t, err)
+	assert.Equal(t, bson.D{{
+		Key: "$sort",
+		Value: bson.D{
+			{Key: "created_at", Value: int32(-1)},
+			{Key: "_id", Value: int32(1)},
+		},
+	}}, sortStage)
+
+	var nilSort *Sort
+	_, err = SortStage(nilSort)
+	require.ErrorIs(t, err, ErrEmptySort)
+
+	_, err = SortStageWithOptions(SortAsc("a").Asc("b").Asc("c"), Options{MaxFields: 2})
+	require.ErrorIs(t, err, ErrMaxFieldsExceeded)
+
+	projStage, err := ProjectStage(Include("id", "status").Exclude("_id"))
+	require.NoError(t, err)
+	assert.Equal(t, bson.D{{
+		Key: "$project",
+		Value: bson.D{
+			{Key: "id", Value: int32(1)},
+			{Key: "status", Value: int32(1)},
+			{Key: "_id", Value: int32(0)},
+		},
+	}}, projStage)
+
+	var nilProj *Projection
+	_, err = ProjectStage(nilProj)
+	require.ErrorIs(t, err, ErrEmptyProjection)
+
+	_, err = ProjectStageWithOptions(Include("a", "b", "c"), Options{MaxFields: 2})
+	require.ErrorIs(t, err, ErrMaxFieldsExceeded)
 }
 
 func TestScalarOperators_ExplicitOperatorWrapping(t *testing.T) {
@@ -1225,6 +1269,9 @@ func TestSortBuilder(t *testing.T) {
 	_, err = nilSort.Build()
 	require.ErrorIs(t, err, ErrEmptySort)
 
+	_, err = nilSort.Asc("created_at").Desc("_id").Build()
+	require.ErrorIs(t, err, ErrEmptySort)
+
 	_, err = NewSort().Build()
 	require.ErrorIs(t, err, ErrEmptySort)
 
@@ -1233,6 +1280,295 @@ func TestSortBuilder(t *testing.T) {
 
 	_, err = SortAsc("created_at").Desc("created_at").Build()
 	require.ErrorIs(t, err, ErrDuplicateSortField)
+
+	_, err = SortAsc("meta").Desc("meta.created_at").Build()
+	require.ErrorIs(t, err, ErrDuplicateSortField)
+
+	_, err = SortAsc("a").Asc("b").Asc("c").BuildWithOptions(Options{MaxFields: 2})
+	require.ErrorIs(t, err, ErrMaxFieldsExceeded)
+}
+
+func TestProjectionBuilder(t *testing.T) {
+	t.Parallel()
+
+	t.Run("include and exclude _id", func(t *testing.T) {
+		t.Parallel()
+
+		doc, err := NewProjection().Include("status").Exclude("_id").Build()
+		require.NoError(t, err)
+		assert.Equal(t, bson.D{
+			{Key: "status", Value: int32(1)},
+			{Key: "_id", Value: int32(0)},
+		}, doc)
+
+		retireDoc, err := NewProjection().
+			Include("id", "tenant_id", "name", "status").
+			Exclude("_id").
+			Build()
+		require.NoError(t, err)
+		assert.Equal(t, bson.D{
+			{Key: "id", Value: int32(1)},
+			{Key: "tenant_id", Value: int32(1)},
+			{Key: "name", Value: int32(1)},
+			{Key: "status", Value: int32(1)},
+			{Key: "_id", Value: int32(0)},
+		}, retireDoc)
+	})
+
+	t.Run("shorthands and valid combinations", func(t *testing.T) {
+		t.Parallel()
+
+		incDoc, err := Include("status").Exclude("_id").Build()
+		require.NoError(t, err)
+		assert.Equal(t, bson.D{
+			{Key: "status", Value: int32(1)},
+			{Key: "_id", Value: int32(0)},
+		}, incDoc)
+
+		excDoc, err := Exclude("password", "secret").Build()
+		require.NoError(t, err)
+		assert.Equal(t, bson.D{
+			{Key: "password", Value: int32(0)},
+			{Key: "secret", Value: int32(0)},
+		}, excDoc)
+
+		excWithID, err := Exclude("password", "_id").Build()
+		require.NoError(t, err)
+		assert.Equal(t, bson.D{
+			{Key: "password", Value: int32(0)},
+			{Key: "_id", Value: int32(0)},
+		}, excWithID)
+
+		incWithID, err := Include("status", "_id").Build()
+		require.NoError(t, err)
+		assert.Equal(t, bson.D{
+			{Key: "status", Value: int32(1)},
+			{Key: "_id", Value: int32(1)},
+		}, incWithID)
+
+		onlyExcID, err := Exclude("_id").Build()
+		require.NoError(t, err)
+		assert.Equal(t, bson.D{{Key: "_id", Value: int32(0)}}, onlyExcID)
+
+		onlyIncID, err := Include("_id").Build()
+		require.NoError(t, err)
+		assert.Equal(t, bson.D{{Key: "_id", Value: int32(1)}}, onlyIncID)
+
+		nested, err := Include("meta.version", "seats.hwid").Build()
+		require.NoError(t, err)
+		assert.Equal(t, bson.D{
+			{Key: "meta.version", Value: int32(1)},
+			{Key: "seats.hwid", Value: int32(1)},
+		}, nested)
+
+		emptyExcludeCall, err := NewProjection().Include("status").Exclude().Build()
+		require.NoError(t, err)
+		assert.Equal(t, bson.D{{Key: "status", Value: int32(1)}}, emptyExcludeCall)
+
+		zeroInc, err := (&Projection{}).Include("a").Build()
+		require.NoError(t, err)
+		assert.Equal(t, bson.D{{Key: "a", Value: int32(1)}}, zeroInc)
+
+		zeroExc, err := (&Projection{}).Exclude("a").Build()
+		require.NoError(t, err)
+		assert.Equal(t, bson.D{{Key: "a", Value: int32(0)}}, zeroExc)
+
+		beyondBootstrap, err := Include("f1", "f2", "f3", "f4", "f5", "f6", "f7", "f8").Build()
+		require.NoError(t, err)
+		assert.Len(t, beyondBootstrap, 8)
+		assert.Equal(t, bson.E{Key: "f1", Value: int32(1)}, beyondBootstrap[0])
+		assert.Equal(t, bson.E{Key: "f8", Value: int32(1)}, beyondBootstrap[7])
+	})
+
+	t.Run("empty and nil", func(t *testing.T) {
+		t.Parallel()
+
+		var nilProj *Projection
+		_, err := nilProj.Build()
+		require.ErrorIs(t, err, ErrEmptyProjection)
+
+		_, err = nilProj.Include("status").Exclude("_id").Build()
+		require.ErrorIs(t, err, ErrEmptyProjection)
+
+		_, err = NewProjection().Build()
+		require.ErrorIs(t, err, ErrEmptyProjection)
+
+		_, err = NewProjection().Include().Build()
+		require.ErrorIs(t, err, ErrEmptyProjection)
+
+		_, err = Exclude().Build()
+		require.ErrorIs(t, err, ErrEmptyProjection)
+	})
+
+	t.Run("invalid field names", func(t *testing.T) {
+		t.Parallel()
+
+		invalid := []string{
+			"",
+			strings.Repeat("a", MaxFieldNameLength+1),
+			"$meta",
+			"$$ROOT",
+			"$slice",
+			"$elemMatch",
+			"$literal",
+			"a.$gt",
+			"a..b",
+			"seats.$.hwid",
+			"seats.$[].hwid",
+			"seats.$[elem].hwid",
+			"a.",
+			"user\x00name",
+			"user\nname",
+			"user\x7fname",
+			"\xff",
+			"a.\xc0\xae",
+		}
+		for _, field := range invalid {
+			_, err := Include(field).Build()
+			require.ErrorIs(t, err, ErrInvalidFieldName, "field %q", field)
+
+			_, err = Exclude(field).Build()
+			require.ErrorIs(t, err, ErrInvalidFieldName, "field %q", field)
+		}
+	})
+
+	t.Run("duplicate and conflicting paths", func(t *testing.T) {
+		t.Parallel()
+
+		_, err := Include("status", "status").Build()
+		require.ErrorIs(t, err, ErrDuplicateProjectionField)
+
+		_, err = Include("status").Exclude("status").Build()
+		require.ErrorIs(t, err, ErrDuplicateProjectionField)
+
+		_, err = Include("_id").Exclude("_id").Build()
+		require.ErrorIs(t, err, ErrDuplicateProjectionField)
+
+		_, err = Include("seats", "seats.hwid").Build()
+		require.ErrorIs(t, err, ErrDuplicateProjectionField)
+
+		_, err = Exclude("seats.hwid", "seats").Build()
+		require.ErrorIs(t, err, ErrDuplicateProjectionField)
+
+		_, err = Exclude("_id").Include("_id.sub").Build()
+		require.ErrorIs(t, err, ErrDuplicateProjectionField)
+	})
+
+	t.Run("sibling prefixes do not conflict", func(t *testing.T) {
+		t.Parallel()
+
+		doc, err := Include("seat", "seats", "a.b", "a.bc", "a.c").Build()
+		require.NoError(t, err)
+		assert.Equal(t, bson.D{
+			{Key: "seat", Value: int32(1)},
+			{Key: "seats", Value: int32(1)},
+			{Key: "a.b", Value: int32(1)},
+			{Key: "a.bc", Value: int32(1)},
+			{Key: "a.c", Value: int32(1)},
+		}, doc)
+	})
+
+	t.Run("mixed inclusion and exclusion", func(t *testing.T) {
+		t.Parallel()
+
+		_, err := Include("status").Exclude("password").Build()
+		require.ErrorIs(t, err, ErrMixedProjection)
+
+		_, err = Exclude("password").Include("status").Build()
+		require.ErrorIs(t, err, ErrMixedProjection)
+
+		_, err = Exclude("password").Include("_id").Build()
+		require.ErrorIs(t, err, ErrMixedProjection)
+
+		_, err = Include("_id").Exclude("password").Build()
+		require.ErrorIs(t, err, ErrMixedProjection)
+
+		_, err = Include("status").Exclude("_id.sub").Build()
+		require.ErrorIs(t, err, ErrMixedProjection)
+
+		_, err = Exclude("password").Include("_id.sub").Build()
+		require.ErrorIs(t, err, ErrMixedProjection)
+	})
+
+	t.Run("returned document mutation isolation", func(t *testing.T) {
+		t.Parallel()
+
+		p := NewProjection().Include("id", "status").Exclude("_id")
+		first, err := p.Build()
+		require.NoError(t, err)
+
+		first[0].Key = "mutated"
+		first[0].Value = int32(0)
+
+		second, err := p.Build()
+		require.NoError(t, err)
+		assert.Equal(t, bson.D{
+			{Key: "id", Value: int32(1)},
+			{Key: "status", Value: int32(1)},
+			{Key: "_id", Value: int32(0)},
+		}, second)
+	})
+
+	t.Run("max fields and hash-map conflict paths", func(t *testing.T) {
+		t.Parallel()
+
+		_, err := Include("a", "b", "c").BuildWithOptions(Options{MaxFields: 2})
+		require.ErrorIs(t, err, ErrMaxFieldsExceeded)
+
+		overDefault := NewProjection()
+		for i := range DefaultMaxFields + 1 {
+			overDefault.Include(fmt.Sprintf("f_%d", i))
+		}
+		_, err = overDefault.Build()
+		require.ErrorIs(t, err, ErrMaxFieldsExceeded)
+
+		// > smallConflictThreshold (8) exercises the O(total bytes) hash-map path.
+		base := []string{"f1", "f2", "f3", "f4", "f5", "f6", "f7", "f8"}
+
+		_, err = Include(append(append([]string(nil), base...), "f3")...).Build()
+		require.ErrorIs(t, err, ErrDuplicateProjectionField)
+
+		_, err = Include(append(append([]string(nil), base...), "seats", "seats.hwid")...).Build()
+		require.ErrorIs(t, err, ErrDuplicateProjectionField)
+
+		_, err = Include(append(append([]string(nil), base...), "seats.hwid", "seats")...).Build()
+		require.ErrorIs(t, err, ErrDuplicateProjectionField)
+
+		// Sibling prefixes remain valid on the hash-map path.
+		doc, err := Include(append(append([]string(nil), base...), "seat", "seats", "a.b", "a.bc", "a.c")...).Build()
+		require.NoError(t, err)
+		assert.Len(t, doc, len(base)+5)
+	})
+
+	t.Run("nil Update chaining and MaxFields", func(t *testing.T) {
+		t.Parallel()
+
+		var nilUpd *Update
+		_, err := nilUpd.
+			Set("a", 1).
+			SetNil("b").
+			SetOnInsert("c", 2).
+			SetStruct("d", testSeat{ID: "1"}).
+			SetDocumentStruct(testSeat{ID: "1"}).
+			SetOnInsertDocumentStruct(testSeat{ID: "1"}).
+			SetSlice("e", []string{"x"}).
+			SetStringMap("f", map[string]string{"k": "v"}).
+			SetOrUnsetStringMap("g", nil).
+			Inc("h", 1).
+			Min("i", 1).
+			Max("j", 1).
+			AddToSet("k", "v").
+			Push("l", "v").
+			PushStruct("m", testSeat{ID: "1"}).
+			Pull("n", "v").
+			PullFilter("o", Eq("x", 1)).
+			Unset("p").
+			Build()
+		require.ErrorIs(t, err, ErrEmptyUpdate)
+
+		_, err = NewUpdate().Set("a", 1).Set("b", 2).Set("c", 3).BuildWithOptions(Options{MaxFields: 2})
+		require.ErrorIs(t, err, ErrMaxFieldsExceeded)
+	})
 }
 
 func TestConcurrencyAndImmutability(t *testing.T) {
@@ -1258,11 +1594,15 @@ func TestConcurrencyAndImmutability(t *testing.T) {
 
 	sharedSort := SortDesc("created_at").Asc("_id")
 
+	sharedProjection := NewProjection().Include("id", "status").Exclude("_id")
+
 	expectedFilterDoc, err := sharedFilter.Build()
 	require.NoError(t, err)
 	expectedUpdateDoc, err := sharedUpdate.Build()
 	require.NoError(t, err)
 	expectedSortDoc, err := sharedSort.Build()
+	require.NoError(t, err)
+	expectedProjectionDoc, err := sharedProjection.Build()
 	require.NoError(t, err)
 
 	const goroutines = 32
@@ -1284,6 +1624,10 @@ func TestConcurrencyAndImmutability(t *testing.T) {
 				sDoc, sErr := sharedSort.Build()
 				assert.NoError(t, sErr)
 				assert.Equal(t, expectedSortDoc, sDoc)
+
+				pDoc, pErr := sharedProjection.Build()
+				assert.NoError(t, pErr)
+				assert.Equal(t, expectedProjectionDoc, pDoc)
 			}
 		}()
 	}

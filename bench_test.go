@@ -113,3 +113,16 @@ func BenchmarkSortBuild(b *testing.B) {
 		}
 	}
 }
+
+func BenchmarkProjectionBuild(b *testing.B) {
+	b.ReportAllocs()
+	for b.Loop() {
+		_, err := NewProjection().
+			Include("id", "tenant_id", "name", "status").
+			Exclude("_id").
+			Build()
+		if err != nil {
+			b.Fatal(err)
+		}
+	}
+}

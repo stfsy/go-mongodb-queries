@@ -1,4 +1,4 @@
-// Package mq provides a security-hardened, generic MongoDB query, update, and sort builder.
+// Package mq provides a security-hardened, generic MongoDB query, update, sort, and projection builder.
 package mq
 
 import "errors"
@@ -65,6 +65,16 @@ var (
 
 	// ErrDuplicateSortField is returned when the same field path is added more than once to a Sort builder.
 	ErrDuplicateSortField = errors.New("mq: duplicate field path in sort document")
+
+	// ErrEmptyProjection is returned when Build is called on a Projection builder with no fields.
+	ErrEmptyProjection = errors.New("mq: projection document must contain at least one field")
+
+	// ErrDuplicateProjectionField is returned when the same or conflicting field path is added more than once to a Projection builder.
+	ErrDuplicateProjectionField = errors.New("mq: duplicate or conflicting field path in projection document")
+
+	// ErrMixedProjection is returned when a Projection builder mixes inclusion and exclusion on non-_id fields,
+	// or includes _id in an exclusion projection.
+	ErrMixedProjection = errors.New("mq: projection cannot mix inclusion and exclusion (except excluding \"_id\")")
 )
 
 // Options configures structural and resource bounds when compiling a Filter.

@@ -1,6 +1,6 @@
 # Project Guidelines
 
-Security-hardened, generic Go query, update, sort, and aggregation stage builder for the official MongoDB Go Driver v2 (`go.mongodb.org/mongo-driver/v2/bson`).
+Security-hardened, generic Go query, update, sort, projection, and aggregation stage builder for the official MongoDB Go Driver v2 (`go.mongodb.org/mongo-driver/v2/bson`).
 
 ## Architecture
 
@@ -8,6 +8,7 @@ Security-hardened, generic Go query, update, sort, and aggregation stage builder
   - Safe BSON filter AST & builder (`Filter`, `Eq`, `Ne`, `Gt`, `Gte`, `Lt`, `Lte`, `EqNil`, `NeNil`, `EqAny`, `NeAny`, `In`, `Nin`, `All`, `Exists`, `NotExists`, `ExistsNotNull`, `ElemMatch`, `ScalarElemMatch`, `Size`, `ArraySizeLtField`, `ArraySizeLt`, `ArraySizeLte`, `ArraySizeGt`, `ArraySizeGte`, `ExprEqFields`, `ExprNeFields`, `ExprLtFields`, `ExprLteFields`, `ExprGtFields`, `ExprGteFields`, `Prefix`, `PrefixCaseInsensitive`, `Suffix`, `SuffixCaseInsensitive`, `Contains`, `ContainsCaseInsensitive`, `ExactCaseInsensitive`, `And`, `Or`, `Nor`, `Not`, `MatchAll`, `MatchStage`).
   - Safe Update document builder (`Update`, `Set`, `SetNil`, `SetOnInsert`, `SetStruct`, `SetDocumentStruct`, `SetOnInsertDocumentStruct`, `SetEmptySlice`, `SetSlice`, `SetStringMap`, `Unset`, `Inc`, `Min`, `Max`, `CurrentDate`, `AddToSet`, `Push`, `PushStruct`, `Pull`, `PullFilter`).
   - Safe Sort builder (`Sort`, `SortAsc`, `SortDesc`).
+  - Safe Projection builder (`Projection`, `NewProjection`, `Include`, `Exclude`).
   - Field path validators (`ValidateField`, `ValidateUpdateField`, `ValidateMapKey`) & scalar/struct type guardrails.
 
 For detailed security architecture and rules, see [README.md](README.md).

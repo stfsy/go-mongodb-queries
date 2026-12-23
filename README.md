@@ -1,6 +1,6 @@
 # Go MongoDB Queries (`mq`)
 
-**Build MongoDB filters, updates, and sorts in Go without worrying about NoSQL injection.**
+**Build MongoDB filters, updates, sorts, and projections in Go without worrying about NoSQL injection.**
 
 `mq` is a small, type-safe query builder for the official [MongoDB Go Driver v2](https://pkg.go.dev/go.mongodb.org/mongo-driver/v2). It turns readable Go code into valid BSON and refuses anything that looks unsafe: bad field names, raw operators, empty filters, runaway regexes, and more.
 
@@ -22,6 +22,7 @@ filter, err := mq.And(
   - [Filters](#filters)
   - [Updates](#updates)
   - [Sorting](#sorting)
+  - [Projections](#projections)
   - [Aggregation `$match` stage](#aggregation-match-stage)
 - [Handling errors](#handling-errors)
 - [Configuring limits](#configuring-limits)
@@ -299,6 +300,18 @@ sort, err := mq.SortDesc("created_at").Asc("_id").Build()
 
 You can also start with `mq.SortAsc(...)` or `mq.NewSort()`. Field order matters: the first field is the primary sort key.
 
+### Projections
+
+```go
+proj, err := mq.NewProjection().
+	Include("id", "tenant_id", "name", "status").
+	Exclude("_id").
+	Build()
+// → {id: 1, tenant_id: 1, name: 1, status: 1, _id: 0}
+```
+
+You can also start with the `mq.Include(...)` or `mq.Exclude(...)` shorthands. MongoDB rules are enforced at `Build()` time: duplicate or conflicting parent/child paths return `ErrDuplicateProjectionField`, and mixing inclusion with exclusion fails with `ErrMixedProjection` (excluding `"_id"` in an inclusion projection is allowed).
+
 ### Aggregation `$match` stage
 
 `MatchStage` wraps a filter in `{"$match": ...}` so you can drop it into a pipeline.
@@ -344,6 +357,7 @@ if errors.Is(err, mq.ErrEmptySlice) {
 | `ErrInvalidPattern` / `ErrPatternTooLong` | Text search pattern is empty, contains null bytes, or is too long. |
 | `ErrEmptyUpdate` / `ErrDuplicateUpdateField` | Update has no operations, or changes the same field twice. |
 | `ErrEmptySort` / `ErrDuplicateSortField` | Sort has no fields, or repeats a field. |
+| `ErrEmptyProjection` / `ErrDuplicateProjectionField` / `ErrMixedProjection` | Projection has no fields, repeats/conflicts on a path, or mixes inclusion and exclusion (except excluding `"_id"`). |
 
 ---
 
@@ -402,7 +416,7 @@ No. Chain everything and check the error once at `Build()`.
 9. **Strict boolean `$exists` and null-safe helpers.** `Exists`, `NotExists`, and `ExistsNotNull` emit strict boolean operands and explicit null exclusion.
 10. **Validated `$elemMatch` and `$expr`.** `ElemMatch` and `ScalarElemMatch` require a non-empty validated sub-filter (rejecting `MatchAll()`). `ArraySizeLtField`, `ArraySizeLt/Lte/Gt/Gte`, and `ExprEqFields/NeFields/LtFields/LteFields/GtFields/GteFields` validate every field name they use.
 11. **Validated array `$size`.** Negative lengths return `ErrNegativeArraySize`.
-12. **Operator-scoped updates, validated struct marshaling, and validated sorts.** Update builders only emit `$`-scoped update operators, recursively validate marshaled struct keys against `$` injection, detect duplicate or parent/child conflicting field changes (`ErrDuplicateUpdateField`), and reject empty updates (`ErrEmptyUpdate`). Sort builders only emit `int32(1)` or `int32(-1)` on validated field paths.
+12. **Operator-scoped updates, validated struct marshaling, validated sorts, and validated projections.** Update builders only emit `$`-scoped update operators, recursively validate marshaled struct keys against `$` injection, detect duplicate or parent/child conflicting field changes (`ErrDuplicateUpdateField`), and reject empty updates (`ErrEmptyUpdate`). Sort builders only emit `int32(1)` or `int32(-1)` on validated field paths. Projection builders only emit `int32(1)` or `int32(0)` on validated field paths, reject duplicate or conflicting paths, and reject mixed inclusion/exclusion projections (except excluding `"_id"`).
 
 </details>
 

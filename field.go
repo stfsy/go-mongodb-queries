@@ -60,6 +60,9 @@ func validateFieldPath(field string, allowPositional bool) error {
 	if field[n-1] == '.' {
 		return fmt.Errorf("%w: trailing dot in field %q", ErrInvalidFieldName, field)
 	}
+	if !utf8.ValidString(field) {
+		return fmt.Errorf("%w: field name is not valid UTF-8", ErrInvalidFieldName)
+	}
 
 	segStart := 0
 	segIndex := 0
@@ -117,9 +120,6 @@ func ValidateStringMap(m map[string]string) error {
 	for k, v := range m {
 		if err := ValidateMapKey(k); err != nil {
 			return fmt.Errorf("map key %q: %w", k, err)
-		}
-		if !utf8.ValidString(k) {
-			return fmt.Errorf("%w: map key %q is not valid UTF-8", ErrInvalidFieldName, k)
 		}
 		if !utf8.ValidString(v) {
 			return fmt.Errorf("%w: map value for key %q is not valid UTF-8", ErrInvalidScalarValue, k)

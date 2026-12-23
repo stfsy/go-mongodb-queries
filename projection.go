@@ -14,6 +14,9 @@ type projectionEntry struct {
 // Projection is a security-hardened builder for MongoDB projection documents.
 // It validates every field path against operator injection and strictly emits int32(1) or int32(0),
 // preventing arbitrary expression or operator injection in projection specifications.
+// Positional projection operators (such as "seats.$") are intentionally rejected.
+// Note: Build errors may quote conflicting field names; avoid returning raw errors to untrusted clients
+// if internal schema field names are sensitive.
 type Projection struct {
 	entries   []projectionEntry
 	bootstrap [6]projectionEntry
@@ -37,6 +40,9 @@ func (p *Projection) Exclude(fields ...string) *Projection {
 }
 
 func (p *Projection) appendFields(fields []string, include bool) *Projection {
+	if p == nil {
+		return nil
+	}
 	if p.entries == nil {
 		p.entries = p.bootstrap[:0]
 	}

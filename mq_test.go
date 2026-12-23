@@ -100,6 +100,8 @@ func TestValidateFieldAndUpdateField(t *testing.T) {
 		{name: "newline control char", field: "user\nname"},
 		{name: "tab control char", field: "user\tname"},
 		{name: "del control char", field: "user\x7fname"},
+		{name: "invalid utf8", field: "user\xffname"},
+		{name: "invalid utf8 after dot", field: "a.\xc0\xae"},
 	}
 
 	for _, tc := range invalidFields {
@@ -1334,6 +1336,9 @@ func TestProjectionBuilder(t *testing.T) {
 		_, err := nilProj.Build()
 		require.ErrorIs(t, err, ErrEmptyProjection)
 
+		_, err = nilProj.Include("status").Exclude("_id").Build()
+		require.ErrorIs(t, err, ErrEmptyProjection)
+
 		_, err = NewProjection().Build()
 		require.ErrorIs(t, err, ErrEmptyProjection)
 
@@ -1347,7 +1352,27 @@ func TestProjectionBuilder(t *testing.T) {
 	t.Run("invalid field names", func(t *testing.T) {
 		t.Parallel()
 
-		for _, field := range []string{"", "$meta", "a.$gt", "a..b", "seats.$.hwid", "a."} {
+		invalid := []string{
+			"",
+			strings.Repeat("a", MaxFieldNameLength+1),
+			"$meta",
+			"$$ROOT",
+			"$slice",
+			"$elemMatch",
+			"$literal",
+			"a.$gt",
+			"a..b",
+			"seats.$.hwid",
+			"seats.$[].hwid",
+			"seats.$[elem].hwid",
+			"a.",
+			"user\x00name",
+			"user\nname",
+			"user\x7fname",
+			"\xff",
+			"a.\xc0\xae",
+		}
+		for _, field := range invalid {
 			_, err := Include(field).Build()
 			require.ErrorIs(t, err, ErrInvalidFieldName, "field %q", field)
 
@@ -1373,6 +1398,23 @@ func TestProjectionBuilder(t *testing.T) {
 
 		_, err = Exclude("seats.hwid", "seats").Build()
 		require.ErrorIs(t, err, ErrDuplicateProjectionField)
+
+		_, err = Exclude("_id").Include("_id.sub").Build()
+		require.ErrorIs(t, err, ErrDuplicateProjectionField)
+	})
+
+	t.Run("sibling prefixes do not conflict", func(t *testing.T) {
+		t.Parallel()
+
+		doc, err := Include("seat", "seats", "a.b", "a.bc", "a.c").Build()
+		require.NoError(t, err)
+		assert.Equal(t, bson.D{
+			{Key: "seat", Value: int32(1)},
+			{Key: "seats", Value: int32(1)},
+			{Key: "a.b", Value: int32(1)},
+			{Key: "a.bc", Value: int32(1)},
+			{Key: "a.c", Value: int32(1)},
+		}, doc)
 	})
 
 	t.Run("mixed inclusion and exclusion", func(t *testing.T) {
@@ -1389,6 +1431,31 @@ func TestProjectionBuilder(t *testing.T) {
 
 		_, err = Include("_id").Exclude("password").Build()
 		require.ErrorIs(t, err, ErrMixedProjection)
+
+		_, err = Include("status").Exclude("_id.sub").Build()
+		require.ErrorIs(t, err, ErrMixedProjection)
+
+		_, err = Exclude("password").Include("_id.sub").Build()
+		require.ErrorIs(t, err, ErrMixedProjection)
+	})
+
+	t.Run("returned document mutation isolation", func(t *testing.T) {
+		t.Parallel()
+
+		p := NewProjection().Include("id", "status").Exclude("_id")
+		first, err := p.Build()
+		require.NoError(t, err)
+
+		first[0].Key = "mutated"
+		first[0].Value = int32(0)
+
+		second, err := p.Build()
+		require.NoError(t, err)
+		assert.Equal(t, bson.D{
+			{Key: "id", Value: int32(1)},
+			{Key: "status", Value: int32(1)},
+			{Key: "_id", Value: int32(0)},
+		}, second)
 	})
 }
 

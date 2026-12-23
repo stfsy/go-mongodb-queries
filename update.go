@@ -26,6 +26,11 @@ type updateEntry struct {
 // $min, $max, $currentDate, PushStruct, PullFilter, and SetNil). Package-level
 // constructors (Set, Unset, Inc, Push, Pull) provide compile-time type-safe
 // shorthands for simple scalar mutations.
+//
+// Builder methods mutate the receiver in place; do not copy an Update by value after first use
+// (its slice may alias the embedded bootstrap array). A constructed Update is safe for
+// concurrent Build/BuildWithOptions calls, but must not be mutated concurrently.
+// Calling methods on a nil receiver returns nil and fails closed at Build with ErrEmptyUpdate.
 type Update struct {
 	entries   []updateEntry
 	err       error
@@ -44,7 +49,7 @@ func NewUpdate() *Update {
 }
 
 func (u *Update) appendEntry(entry updateEntry) *Update {
-	if u.err != nil {
+	if u == nil || u.err != nil {
 		return u
 	}
 	if u.entries == nil {
@@ -65,7 +70,7 @@ func (u *Update) appendOp(op, field string, val any) *Update {
 // Set adds a scalar field assignment (or a nilable pointer to a scalar) to the $set operator:
 // {$set: {field: val}}.
 func (u *Update) Set(field string, val any) *Update {
-	if u.err != nil {
+	if u == nil || u.err != nil {
 		return u
 	}
 	norm, err := normalizeUpdateScalar(val)
@@ -84,7 +89,7 @@ func (u *Update) SetNil(field string) *Update {
 // SetOnInsert adds a scalar field assignment (or a nilable pointer to a scalar) to $setOnInsert
 // for upsert operations: {$setOnInsert: {field: val}}.
 func (u *Update) SetOnInsert(field string, val any) *Update {
-	if u.err != nil {
+	if u == nil || u.err != nil {
 		return u
 	}
 	norm, err := normalizeUpdateScalar(val)
@@ -99,7 +104,7 @@ func (u *Update) SetOnInsert(field string, val any) *Update {
 // (verifying no $-prefixed keys exist at any nesting level) and assigns it to field under $set:
 // {$set: {field: <structDoc>}}.
 func (u *Update) SetStruct(field string, v any) *Update {
-	if u.err != nil {
+	if u == nil || u.err != nil {
 		return u
 	}
 	doc, err := marshalStructToSafeDoc(v, false)
@@ -113,7 +118,7 @@ func (u *Update) SetStruct(field string, v any) *Update {
 // SetDocumentStruct marshals a Go domain struct (or non-nil pointer to struct) into a validated bson.D,
 // automatically strips "_id" so immutable document IDs are never modified on update, and merges all fields into $set.
 func (u *Update) SetDocumentStruct(v any) *Update {
-	if u.err != nil {
+	if u == nil || u.err != nil {
 		return u
 	}
 	doc, err := marshalStructToSafeDoc(v, true)
@@ -130,7 +135,7 @@ func (u *Update) SetDocumentStruct(v any) *Update {
 // SetOnInsertDocumentStruct marshals a Go domain struct (or non-nil pointer to struct) into a validated bson.D
 // (preserving "_id") and merges all fields into $setOnInsert.
 func (u *Update) SetOnInsertDocumentStruct(v any) *Update {
-	if u.err != nil {
+	if u == nil || u.err != nil {
 		return u
 	}
 	doc, err := marshalStructToSafeDoc(v, false)
@@ -154,7 +159,7 @@ func (u *Update) SetEmptySlice(field string) *Update {
 // and assigns it to field under $set: {$set: {field: [...]}}.
 // Passing an empty typed slice (e.g. []models.Seat{}) emits an empty BSON array (bson.A{}).
 func (u *Update) SetSlice(field string, slice any) *Update {
-	if u.err != nil {
+	if u == nil || u.err != nil {
 		return u
 	}
 	if slice == nil {
@@ -201,7 +206,7 @@ func (u *Update) SetSlice(field string, slice any) *Update {
 // SetStringMap validates all keys and UTF-8 strings in m via ValidateStringMap (rejecting empty keys,
 // dots, leading '$', control chars, or invalid UTF-8) and assigns the map to field under $set: {$set: {field: m}}.
 func (u *Update) SetStringMap(field string, m map[string]string) *Update {
-	if u.err != nil {
+	if u == nil || u.err != nil {
 		return u
 	}
 	if err := ValidateStringMap(m); err != nil {
@@ -236,7 +241,7 @@ func (u *Update) Unset(field string) *Update {
 
 // Inc increments a numeric field by delta: {$inc: {field: delta}}.
 func (u *Update) Inc(field string, delta any) *Update {
-	if u.err != nil {
+	if u == nil || u.err != nil {
 		return u
 	}
 	if !isNumericScalar(delta) {
@@ -249,7 +254,7 @@ func (u *Update) Inc(field string, delta any) *Update {
 // Min updates the field only if the specified scalar value is less than the existing field value:
 // {$min: {field: val}}.
 func (u *Update) Min(field string, val any) *Update {
-	if u.err != nil {
+	if u == nil || u.err != nil {
 		return u
 	}
 	err := validateDynamicScalar(val)
@@ -263,7 +268,7 @@ func (u *Update) Min(field string, val any) *Update {
 // Max updates the field only if the specified scalar value is greater than the existing field value:
 // {$max: {field: val}}.
 func (u *Update) Max(field string, val any) *Update {
-	if u.err != nil {
+	if u == nil || u.err != nil {
 		return u
 	}
 	err := validateDynamicScalar(val)
@@ -283,7 +288,7 @@ func (u *Update) CurrentDate(field string) *Update {
 // AddToSet appends a scalar value to an array only if it does not already exist:
 // {$addToSet: {field: val}}.
 func (u *Update) AddToSet(field string, val any) *Update {
-	if u.err != nil {
+	if u == nil || u.err != nil {
 		return u
 	}
 	err := validateDynamicScalar(val)
@@ -296,7 +301,7 @@ func (u *Update) AddToSet(field string, val any) *Update {
 
 // Push appends a scalar value to an array field: {$push: {field: val}}.
 func (u *Update) Push(field string, val any) *Update {
-	if u.err != nil {
+	if u == nil || u.err != nil {
 		return u
 	}
 	err := validateDynamicScalar(val)
@@ -311,7 +316,7 @@ func (u *Update) Push(field string, val any) *Update {
 // (verifying no $-prefixed keys exist at any nesting level) and appends it to an array field under $push:
 // {$push: {field: <structDoc>}}.
 func (u *Update) PushStruct(field string, v any) *Update {
-	if u.err != nil {
+	if u == nil || u.err != nil {
 		return u
 	}
 	doc, err := marshalStructToSafeDoc(v, false)
@@ -325,7 +330,7 @@ func (u *Update) PushStruct(field string, v any) *Update {
 // Pull removes all instances of a scalar value from an array field:
 // {$pull: {field: {$eq: val}}}.
 func (u *Update) Pull(field string, val any) *Update {
-	if u.err != nil {
+	if u == nil || u.err != nil {
 		return u
 	}
 	err := validateDynamicScalar(val)
@@ -386,9 +391,13 @@ func (u *Update) BuildWithOptions(opts Options) (bson.D, error) {
 	cfg := opts.normalized()
 	entries := u.entries
 	n := len(entries)
+	if n > cfg.MaxFields {
+		return nil, fmt.Errorf("%w: %d exceeds maximum %d", ErrMaxFieldsExceeded, n, cfg.MaxFields)
+	}
 
 	var groups [10]updateOpGroup
 	numGroups := 0
+	conflicts := newFieldConflictTracker(n)
 
 	for i := 0; i < n; i++ {
 		field := entries[i].field
@@ -396,10 +405,8 @@ func (u *Update) BuildWithOptions(opts Options) (bson.D, error) {
 		if err != nil {
 			return nil, err
 		}
-		for j := 0; j < i; j++ {
-			if fieldsConflict(entries[j].field, field) {
-				return nil, fmt.Errorf("%w: field %q conflicts with %q", ErrDuplicateUpdateField, field, entries[j].field)
-			}
+		if conflictWith, hasConflict := conflicts.add(field); hasConflict {
+			return nil, fmt.Errorf("%w: field %q conflicts with %q", ErrDuplicateUpdateField, field, conflictWith)
 		}
 
 		op := entries[i].op

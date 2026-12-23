@@ -1,6 +1,7 @@
 package mq
 
 import (
+	"fmt"
 	"strings"
 	"sync"
 	"testing"
@@ -157,6 +158,7 @@ func TestOptionsNormalization(t *testing.T) {
 	assert.Equal(t, DefaultMaxDepth, def.MaxDepth)
 	assert.Equal(t, DefaultMaxInElements, def.MaxInElements)
 	assert.Equal(t, DefaultMaxPatternLength, def.MaxPatternLength)
+	assert.Equal(t, DefaultMaxFields, def.MaxFields)
 
 	zeroNorm := (Options{}).normalized()
 	assert.Equal(t, def, zeroNorm)
@@ -165,6 +167,7 @@ func TestOptionsNormalization(t *testing.T) {
 		MaxDepth:         -5,
 		MaxInElements:    -100,
 		MaxPatternLength: -1,
+		MaxFields:        -3,
 	}).normalized()
 	assert.Equal(t, def, negNorm)
 }
@@ -1227,6 +1230,9 @@ func TestSortBuilder(t *testing.T) {
 	_, err = nilSort.Build()
 	require.ErrorIs(t, err, ErrEmptySort)
 
+	_, err = nilSort.Asc("created_at").Desc("_id").Build()
+	require.ErrorIs(t, err, ErrEmptySort)
+
 	_, err = NewSort().Build()
 	require.ErrorIs(t, err, ErrEmptySort)
 
@@ -1235,6 +1241,12 @@ func TestSortBuilder(t *testing.T) {
 
 	_, err = SortAsc("created_at").Desc("created_at").Build()
 	require.ErrorIs(t, err, ErrDuplicateSortField)
+
+	_, err = SortAsc("meta").Desc("meta.created_at").Build()
+	require.ErrorIs(t, err, ErrDuplicateSortField)
+
+	_, err = SortAsc("a").Asc("b").Asc("c").BuildWithOptions(Options{MaxFields: 2})
+	require.ErrorIs(t, err, ErrMaxFieldsExceeded)
 }
 
 func TestProjectionBuilder(t *testing.T) {
@@ -1456,6 +1468,67 @@ func TestProjectionBuilder(t *testing.T) {
 			{Key: "status", Value: int32(1)},
 			{Key: "_id", Value: int32(0)},
 		}, second)
+	})
+
+	t.Run("max fields and hash-map conflict paths", func(t *testing.T) {
+		t.Parallel()
+
+		_, err := Include("a", "b", "c").BuildWithOptions(Options{MaxFields: 2})
+		require.ErrorIs(t, err, ErrMaxFieldsExceeded)
+
+		overDefault := NewProjection()
+		for i := range DefaultMaxFields + 1 {
+			overDefault.Include(fmt.Sprintf("f_%d", i))
+		}
+		_, err = overDefault.Build()
+		require.ErrorIs(t, err, ErrMaxFieldsExceeded)
+
+		// > smallConflictThreshold (8) exercises the O(total bytes) hash-map path.
+		base := []string{"f1", "f2", "f3", "f4", "f5", "f6", "f7", "f8"}
+
+		_, err = Include(append(append([]string(nil), base...), "f3")...).Build()
+		require.ErrorIs(t, err, ErrDuplicateProjectionField)
+
+		_, err = Include(append(append([]string(nil), base...), "seats", "seats.hwid")...).Build()
+		require.ErrorIs(t, err, ErrDuplicateProjectionField)
+
+		_, err = Include(append(append([]string(nil), base...), "seats.hwid", "seats")...).Build()
+		require.ErrorIs(t, err, ErrDuplicateProjectionField)
+
+		// Sibling prefixes remain valid on the hash-map path.
+		doc, err := Include(append(append([]string(nil), base...), "seat", "seats", "a.b", "a.bc", "a.c")...).Build()
+		require.NoError(t, err)
+		assert.Len(t, doc, len(base)+5)
+	})
+
+	t.Run("nil Update chaining and MaxFields", func(t *testing.T) {
+		t.Parallel()
+
+		var nilUpd *Update
+		_, err := nilUpd.
+			Set("a", 1).
+			SetNil("b").
+			SetOnInsert("c", 2).
+			SetStruct("d", testSeat{ID: "1"}).
+			SetDocumentStruct(testSeat{ID: "1"}).
+			SetOnInsertDocumentStruct(testSeat{ID: "1"}).
+			SetSlice("e", []string{"x"}).
+			SetStringMap("f", map[string]string{"k": "v"}).
+			SetOrUnsetStringMap("g", nil).
+			Inc("h", 1).
+			Min("i", 1).
+			Max("j", 1).
+			AddToSet("k", "v").
+			Push("l", "v").
+			PushStruct("m", testSeat{ID: "1"}).
+			Pull("n", "v").
+			PullFilter("o", Eq("x", 1)).
+			Unset("p").
+			Build()
+		require.ErrorIs(t, err, ErrEmptyUpdate)
+
+		_, err = NewUpdate().Set("a", 1).Set("b", 2).Set("c", 3).BuildWithOptions(Options{MaxFields: 2})
+		require.ErrorIs(t, err, ErrMaxFieldsExceeded)
 	})
 }
 

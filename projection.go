@@ -15,6 +15,12 @@ type projectionEntry struct {
 // It validates every field path against operator injection and strictly emits int32(1) or int32(0),
 // preventing arbitrary expression or operator injection in projection specifications.
 // Positional projection operators (such as "seats.$") are intentionally rejected.
+//
+// Builder methods mutate the receiver in place; do not copy a Projection by value after first use
+// (its slice may alias the embedded bootstrap array). A constructed Projection is safe for
+// concurrent Build/BuildWithOptions calls, but must not be mutated concurrently.
+// Calling Include or Exclude on a nil receiver returns nil and fails closed at Build with ErrEmptyProjection.
+//
 // Note: Build errors may quote conflicting field names; avoid returning raw errors to untrusted clients
 // if internal schema field names are sensitive.
 type Projection struct {
@@ -55,18 +61,32 @@ func (p *Projection) appendFields(fields []string, include bool) *Projection {
 	return p
 }
 
-// Build validates all projection field paths and compiles the Projection specification into an ordered bson.D document.
-// Returns ErrEmptyProjection if no fields were added, ErrInvalidFieldName if any field path is unsafe,
-// ErrDuplicateProjectionField if the same or a conflicting parent/child path appears more than once,
-// or ErrMixedProjection if inclusion and exclusion are mixed (except excluding "_id" in an inclusion projection).
+// Build validates all projection field paths using DefaultOptions and compiles the Projection specification
+// into an ordered bson.D document.
+// Returns ErrEmptyProjection if no fields were added, ErrMaxFieldsExceeded if the field count exceeds
+// DefaultMaxFields, ErrInvalidFieldName if any field path is unsafe, ErrDuplicateProjectionField if the same
+// or a conflicting parent/child path appears more than once, or ErrMixedProjection if inclusion and exclusion
+// are mixed (except excluding "_id" in an inclusion projection).
 func (p *Projection) Build() (bson.D, error) {
+	return p.BuildWithOptions(DefaultOptions())
+}
+
+// BuildWithOptions validates all projection field paths using the provided Options and compiles the Projection
+// specification into an ordered bson.D document.
+func (p *Projection) BuildWithOptions(opts Options) (bson.D, error) {
 	if p == nil || len(p.entries) == 0 {
 		return nil, ErrEmptyProjection
 	}
 
+	cfg := opts.normalized()
 	entries := p.entries
 	n := len(entries)
+	if n > cfg.MaxFields {
+		return nil, fmt.Errorf("%w: %d exceeds maximum %d", ErrMaxFieldsExceeded, n, cfg.MaxFields)
+	}
+
 	doc := make(bson.D, 0, n)
+	conflicts := newFieldConflictTracker(n)
 
 	hasInclude := false
 	hasExcludeNonID := false
@@ -77,10 +97,8 @@ func (p *Projection) Build() (bson.D, error) {
 		if err != nil {
 			return nil, err
 		}
-		for j := 0; j < i; j++ {
-			if fieldsConflict(entries[j].field, field) {
-				return nil, fmt.Errorf("%w: field %q conflicts with %q", ErrDuplicateProjectionField, field, entries[j].field)
-			}
+		if conflictWith, hasConflict := conflicts.add(field); hasConflict {
+			return nil, fmt.Errorf("%w: field %q conflicts with %q", ErrDuplicateProjectionField, field, conflictWith)
 		}
 
 		if entries[i].include {

@@ -1,5 +1,25 @@
 # Changelog
 
+## [1.2.0](https://github.com/stfsy/go-mongodb-queries/compare/v1.1.0...v1.2.0) (2026-12-23)
+
+
+### Features
+
+* add Projection builder ([20d80f4](https://github.com/stfsy/go-mongodb-queries/commit/20d80f471c512bb4c690ca7531ce325b5cbd778c))
+* add Projection builder ([f013fb7](https://github.com/stfsy/go-mongodb-queries/commit/f013fb799c13d270de34e79679677385f1901305))
+* add SortStage and ProjectStage aggregation helpers ([bef59ba](https://github.com/stfsy/go-mongodb-queries/commit/bef59ba87b35780783a8e0e5c7aed7ba399fd24f))
+
+
+### Bug Fixes
+
+* enforce UTF-8 field names and nil-safe Projection chaining ([06af6f9](https://github.com/stfsy/go-mongodb-queries/commit/06af6f938c98050ff5314a247d8ed868e2f8df6d))
+
+
+### Miscellaneous Chores
+
+* **deps:** Bump go.mongodb.org/mongo-driver/v2 ([3f38304](https://github.com/stfsy/go-mongodb-queries/commit/3f383044577969f017be80c4f68639169100993f))
+* **deps:** Bump go.mongodb.org/mongo-driver/v2 from 2.10.1 to 2.11.0 in the gomod group ([78b8612](https://github.com/stfsy/go-mongodb-queries/commit/78b86122ef39b7fb4098172b07bfbba275e8c4b0))
+
 ## [1.1.0](https://github.com/stfsy/go-mongodb-queries/compare/v1.0.0...v1.1.0) (2026-12-11)
 
 

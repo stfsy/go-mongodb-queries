@@ -118,3 +118,19 @@ func SortAsc(field string) *Sort {
 func SortDesc(field string) *Sort {
 	return NewSort().Desc(field)
 }
+
+// SortStage compiles s using DefaultOptions and wraps it in a MongoDB $sort aggregation stage:
+// bson.D{{Key: "$sort", Value: sortDoc}}.
+func SortStage(s *Sort) (bson.D, error) {
+	return SortStageWithOptions(s, DefaultOptions())
+}
+
+// SortStageWithOptions compiles s using the provided Options and wraps it in a MongoDB $sort aggregation stage:
+// bson.D{{Key: "$sort", Value: sortDoc}}.
+func SortStageWithOptions(s *Sort, opts Options) (bson.D, error) {
+	doc, err := s.BuildWithOptions(opts)
+	if err != nil {
+		return nil, err
+	}
+	return bson.D{{Key: "$sort", Value: doc}}, nil
+}

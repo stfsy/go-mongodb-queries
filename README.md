@@ -23,7 +23,7 @@ filter, err := mq.And(
   - [Updates](#updates)
   - [Sorting](#sorting)
   - [Projections](#projections)
-  - [Aggregation `$match` stage](#aggregation-match-stage)
+  - [Aggregation stages (`$match`, `$sort`, `$project`)](#aggregation-stages)
 - [Handling errors](#handling-errors)
 - [Configuring limits](#configuring-limits)
 - [FAQ](#faq)
@@ -312,23 +312,25 @@ proj, err := mq.NewProjection().
 
 You can also start with the `mq.Include(...)` or `mq.Exclude(...)` shorthands. MongoDB rules are enforced at `Build()` time: duplicate or conflicting parent/child paths return `ErrDuplicateProjectionField`, and mixing inclusion with exclusion fails with `ErrMixedProjection` (excluding `"_id"` in an inclusion projection is allowed).
 
-### Aggregation `$match` stage
+### Aggregation stages
 
-`MatchStage` wraps a filter in `{"$match": ...}` so you can drop it into a pipeline.
+`MatchStage`, `SortStage`, and `ProjectStage` wrap builders in `{"$match": ...}`, `{"$sort": ...}`, and `{"$project": ...}` so you can drop them directly into a pipeline (with matching `...WithOptions` variants).
 
 ```go
 match, err := mq.MatchStage(mq.Eq("workspace_id", "ws_123"))
 if err != nil {
 	log.Fatal(err)
 }
-
-pipeline := mongo.Pipeline{
-	match,
-	bson.D{{Key: "$group", Value: bson.D{
-		{Key: "_id", Value: "$status"},
-		{Key: "count", Value: bson.D{{Key: "$sum", Value: 1}}},
-	}}},
+sort, err := mq.SortStage(mq.SortDesc("created_at").Asc("_id"))
+if err != nil {
+	log.Fatal(err)
 }
+project, err := mq.ProjectStage(mq.Include("id", "status").Exclude("_id"))
+if err != nil {
+	log.Fatal(err)
+}
+
+pipeline := mongo.Pipeline{match, sort, project}
 cursor, err := coll.Aggregate(ctx, pipeline)
 ```
 

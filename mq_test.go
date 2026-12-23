@@ -189,6 +189,45 @@ func TestMatchStage(t *testing.T) {
 	require.ErrorIs(t, err, ErrMaxElementsExceeded)
 }
 
+func TestSortAndProjectStages(t *testing.T) {
+	t.Parallel()
+
+	sortStage, err := SortStage(SortDesc("created_at").Asc("_id"))
+	require.NoError(t, err)
+	assert.Equal(t, bson.D{{
+		Key: "$sort",
+		Value: bson.D{
+			{Key: "created_at", Value: int32(-1)},
+			{Key: "_id", Value: int32(1)},
+		},
+	}}, sortStage)
+
+	var nilSort *Sort
+	_, err = SortStage(nilSort)
+	require.ErrorIs(t, err, ErrEmptySort)
+
+	_, err = SortStageWithOptions(SortAsc("a").Asc("b").Asc("c"), Options{MaxFields: 2})
+	require.ErrorIs(t, err, ErrMaxFieldsExceeded)
+
+	projStage, err := ProjectStage(Include("id", "status").Exclude("_id"))
+	require.NoError(t, err)
+	assert.Equal(t, bson.D{{
+		Key: "$project",
+		Value: bson.D{
+			{Key: "id", Value: int32(1)},
+			{Key: "status", Value: int32(1)},
+			{Key: "_id", Value: int32(0)},
+		},
+	}}, projStage)
+
+	var nilProj *Projection
+	_, err = ProjectStage(nilProj)
+	require.ErrorIs(t, err, ErrEmptyProjection)
+
+	_, err = ProjectStageWithOptions(Include("a", "b", "c"), Options{MaxFields: 2})
+	require.ErrorIs(t, err, ErrMaxFieldsExceeded)
+}
+
 func TestScalarOperators_ExplicitOperatorWrapping(t *testing.T) {
 	t.Parallel()
 

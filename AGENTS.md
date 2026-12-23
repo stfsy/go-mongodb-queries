@@ -7,8 +7,8 @@ Security-hardened, generic Go query, update, sort, projection, and aggregation s
 - **Core Module (`github.com/stfsy/go-mongodb-queries`, `package mq`)**:
   - Safe BSON filter AST & builder (`Filter`, `Eq`, `Ne`, `Gt`, `Gte`, `Lt`, `Lte`, `EqNil`, `NeNil`, `EqAny`, `NeAny`, `In`, `Nin`, `All`, `Exists`, `NotExists`, `ExistsNotNull`, `ElemMatch`, `ScalarElemMatch`, `Size`, `ArraySizeLtField`, `ArraySizeLt`, `ArraySizeLte`, `ArraySizeGt`, `ArraySizeGte`, `ExprEqFields`, `ExprNeFields`, `ExprLtFields`, `ExprLteFields`, `ExprGtFields`, `ExprGteFields`, `Prefix`, `PrefixCaseInsensitive`, `Suffix`, `SuffixCaseInsensitive`, `Contains`, `ContainsCaseInsensitive`, `ExactCaseInsensitive`, `And`, `Or`, `Nor`, `Not`, `MatchAll`, `MatchStage`).
   - Safe Update document builder (`Update`, `Set`, `SetNil`, `SetOnInsert`, `SetStruct`, `SetDocumentStruct`, `SetOnInsertDocumentStruct`, `SetEmptySlice`, `SetSlice`, `SetStringMap`, `Unset`, `Inc`, `Min`, `Max`, `CurrentDate`, `AddToSet`, `Push`, `PushStruct`, `Pull`, `PullFilter`).
-  - Safe Sort builder (`Sort`, `SortAsc`, `SortDesc`).
-  - Safe Projection builder (`Projection`, `NewProjection`, `Include`, `Exclude`).
+  - Safe Sort builder (`Sort`, `SortAsc`, `SortDesc`, `SortStage`, `SortStageWithOptions`).
+  - Safe Projection builder (`Projection`, `NewProjection`, `Include`, `Exclude`, `ProjectStage`, `ProjectStageWithOptions`).
   - Field path validators (`ValidateField`, `ValidateUpdateField`, `ValidateMapKey`) & scalar/struct type guardrails.
 
 For detailed security architecture and rules, see [README.md](README.md).

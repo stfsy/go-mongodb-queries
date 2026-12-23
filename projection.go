@@ -132,3 +132,19 @@ func Include(fields ...string) *Projection {
 func Exclude(fields ...string) *Projection {
 	return NewProjection().Exclude(fields...)
 }
+
+// ProjectStage compiles p using DefaultOptions and wraps it in a MongoDB $project aggregation stage:
+// bson.D{{Key: "$project", Value: projectionDoc}}.
+func ProjectStage(p *Projection) (bson.D, error) {
+	return ProjectStageWithOptions(p, DefaultOptions())
+}
+
+// ProjectStageWithOptions compiles p using the provided Options and wraps it in a MongoDB $project aggregation stage:
+// bson.D{{Key: "$project", Value: projectionDoc}}.
+func ProjectStageWithOptions(p *Projection, opts Options) (bson.D, error) {
+	doc, err := p.BuildWithOptions(opts)
+	if err != nil {
+		return nil, err
+	}
+	return bson.D{{Key: "$project", Value: doc}}, nil
+}
